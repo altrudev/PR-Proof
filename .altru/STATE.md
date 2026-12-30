@@ -6,7 +6,7 @@ v0.1.0 released on GitHub, under EULA.md (free to use, no resale; Val's decision
 
 ## Next
 1. Val publishes the release on Marketplace.
-2. Run it once in a real GitHub workflow: Actions are off in this repo, so it has only been run by hand and in tests.
+2. For the next version, test in the private repo altrudev/pr-proof-test first (Actions are off here). v0.1.0 passed there on 2026-12-30.
 
 ## Gotchas
 - PR #2 is the live demo. Keep it open, don't merge it.
