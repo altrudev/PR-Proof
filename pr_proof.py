@@ -17,6 +17,7 @@ import urllib.error
 import urllib.request
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Iterable
 
 VERSION = "0.1.0"
 MARKER = "<!-- ddc-pr-proof -->"
@@ -26,7 +27,11 @@ DEP_FILES = {
     "pyproject.toml", "poetry.lock", "requirements.txt", "Pipfile", "Pipfile.lock",
     "Cargo.toml", "Cargo.lock", "go.mod", "go.sum", "Gemfile", "Gemfile.lock"
 }
-SRC = re.compile(r"\.(py|js|jsx|ts|tsx|go|rs|java|kt|rb|php|c|cc|cpp|h|hpp|cs|swift)$", re.I)
+SRC = re.compile(
+    r"\.(py|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|go|rs|java|kt|kts|scala|rb|php|c|cc|cpp|h|hpp|cs|swift|m|dart|lua|pl|r|ex|exs"
+    r"|sh|bash|zsh|ps1|bat|cmd|sql|tf|html?|css|scss)$"
+    r"|(^|/)(Dockerfile|Containerfile|Makefile|Jenkinsfile|Rakefile|Procfile)[^/]*$", re.I)
+PICTURE = re.compile(r"\.(png|jpe?g|gif|webp|ico|bmp|avif)$", re.I)
 TEST = re.compile(r"(^|/)(tests?|specs?)(/|$)|(_test|\.test|\.spec)\.", re.I)
 CONFIG = re.compile(r"(^|/)(\.github/workflows|config|configs|infra|deploy|k8s|helm)(/|$)|\.(ya?ml|toml|ini|conf|env)$", re.I)
 AUTH = re.compile(r"\b(auth|authori[sz]|permission|role|scope|token|credential|privilege|acl|policy)\b", re.I)
@@ -58,7 +63,8 @@ class Proof:
     proof_hash: str = ""
 
 def run(*args: str, check: bool = True) -> str:
-    p = subprocess.run(args, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    # A file in another encoding must not stop the analysis.
+    p = subprocess.run(args, encoding="utf-8", errors="replace", stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if check and p.returncode:
         raise RuntimeError("command failed: " + " ".join(args) + " :: " + p.stderr.strip())
     return p.stdout
@@ -82,18 +88,29 @@ def resolve_base(explicit: str | None) -> str:
             return candidate
     raise RuntimeError("base ref unresolved; pass --base or action input base")
 
-def files_changed(base: str, head: str) -> list[str]:
-    return [x for x in git("diff", "--name-only", base + "..." + head).splitlines() if x.strip()]
+def checked_ref(ref: str) -> str:
+    if ref.startswith("-") or not git("rev-parse", "--verify", "--quiet", ref + "^{commit}", check=False).strip():
+        raise RuntimeError("commit not found: " + ref + " (in a workflow, check out with fetch-depth: 0)")
+    return ref
+
+def files_changed(base: str, head: str) -> dict[str, str]:
+    """Path -> A (added), M (changed), D (deleted), ... A moved file counts as one deleted and one added."""
+    parts = git("diff", "--name-status", "--no-renames", "-z", base + "..." + head).split("\0")
+    return dict(zip(parts[1::2], parts[0::2]))
 
 def diff_lines(base: str, head: str) -> tuple[list[str], list[str]]:
-    raw = git("diff", "--no-ext-diff", "--unified=1", base + "..." + head)
+    # --text: the pull request's own .gitattributes must not be able to hide a file from this analysis.
+    raw = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--text", "--unified=1", base + "..." + head)
     added, removed = [], []
-    for line in raw.splitlines():
-        if line.startswith("+++") or line.startswith("---"):
-            continue
-        if line.startswith("+"):
+    in_hunk = False
+    for line in raw.split("\n"):
+        if line.startswith("diff --git "):
+            in_hunk = False
+        elif line.startswith("@@"):
+            in_hunk = True
+        elif in_hunk and line.startswith("+"):
             added.append(line[1:])
-        elif line.startswith("-"):
+        elif in_hunk and line.startswith("-"):
             removed.append(line[1:])
     return added, removed
 
@@ -145,9 +162,9 @@ def extract_declarations(path: str, text: str) -> list[tuple[str, str]]:
     return list(dict.fromkeys(out))
 
 
-def cross_representation_contradictions(changed: list[str]) -> list[str]:
+def cross_representation_contradictions(changed: Iterable[str]) -> list[str]:
     """Find surviving declarations that disagree across tracked representations."""
-    tracked = [x for x in git("ls-files").splitlines() if x.strip()]
+    tracked = [x for x in git("ls-files", "-z").split("\0") if x]
     changed_set = set(changed)
     candidates = changed_set | {p for p in tracked if DOC.search(p) or p.lower().endswith(".md")}
     by_key: dict[str, list[tuple[str, str]]] = {}
@@ -156,6 +173,8 @@ def cross_representation_contradictions(changed: list[str]) -> list[str]:
         if path not in tracked:
             continue
         if not (SRC.search(path) or CONFIG.search(path) or DOC.search(path) or path.lower().endswith(".md")):
+            continue
+        if Path(path).is_symlink():
             continue
         try:
             text = Path(path).read_text(encoding="utf-8")
@@ -184,7 +203,11 @@ def analyze_diff(base: str, head: str) -> tuple[list[Finding], dict[str, bool]]:
     tests = [f for f in files if TEST.search(f)]
     deps = [f for f in files if Path(f).name in DEP_FILES]
     configs = [f for f in files if CONFIG.search(f) and Path(f).name not in DEP_FILES]
-    docs = [f for f in files if DOC.search(f) or f.lower().endswith(".md")]
+    docs = [f for f in files if DOC.search(f) or f.lower().endswith((".md", ".rst", ".txt"))]
+    sorted_out = set(source) | set(tests) | set(deps) | set(configs) | set(docs)
+    unknown = [f for f in files if f not in sorted_out and not PICTURE.search(f)]
+    tests_gone = [f for f in tests if files[f] == "D"]
+    tests_kept = [f for f in tests if files[f] != "D"]
 
     if source:
         flags["behavior"] = True
@@ -228,9 +251,16 @@ def analyze_diff(base: str, head: str) -> tuple[list[Finding], dict[str, bool]]:
             contradictions
         ))
 
-    if tests:
+    if unknown:
+        findings.append(Finding(
+            "not_analyzed", "review", str(len(unknown)) + " file(s) of a kind this tool does not understand; look at them yourself",
+            unknown[:5]))
+
+    if tests_gone:
+        findings.append(Finding("tests", "review", str(len(tests_gone)) + " test file(s) removed", tests_gone[:5]))
+    if tests_kept:
         flags["tests"] = True
-        findings.append(Finding("tests", "info", str(len(tests)) + " test file(s) changed; behavioral linkage not yet proven", tests[:5]))
+        findings.append(Finding("tests", "info", str(len(tests_kept)) + " test file(s) changed; behavioral linkage not yet proven", tests_kept[:5]))
     elif source:
         findings.append(Finding("tests", "review", "Implementation changed without a test-file change", source[:5]))
 
@@ -295,7 +325,8 @@ def render(p: Proof) -> str:
         ("contradictions","Contradictions"),
         ("dependencies","Dependency changes"),
         ("configuration","Configuration changes"),
-        ("tests","Test evidence")
+        ("tests","Test evidence"),
+        ("not_analyzed","Not analyzed")
     ]
     for key, heading in order:
         if key not in grouped:
@@ -356,8 +387,13 @@ def upsert_comment(markdown: str, repo: str | None, number: int | None) -> None:
         return
     url = "https://api.github.com/repos/" + repo + "/issues/" + str(number) + "/comments"
     try:
-        comments = api("GET", url, token)
-        existing = next((c for c in comments if is_own_proof_comment(c)), None)
+        existing, page = None, 1
+        while existing is None:
+            comments = api("GET", url + "?per_page=100&page=" + str(page), token)
+            existing = next((c for c in comments if is_own_proof_comment(c)), None)
+            if len(comments) < 100:
+                break
+            page += 1
         if existing:
             api("PATCH", "https://api.github.com/repos/" + repo + "/issues/comments/" + str(existing["id"]), token, {"body": markdown})
         else:
@@ -376,8 +412,11 @@ def write_outputs(p: Proof, proof_file: str) -> None:
         f.write("proof_file=" + proof_file + "\n")
 
 def command_analyze(args) -> int:
-    base = resolve_base(args.base)
-    head = args.head or "HEAD"
+    fail_on = os.getenv("DDC_FAIL_ON", "").strip().lower() or "never"
+    if fail_on not in ("never", "block"):
+        raise RuntimeError("fail-on must be never or block, not " + fail_on)
+    base = checked_ref(resolve_base(args.base))
+    head = checked_ref(args.head or "HEAD")
     title, body, repo, number = event_intent()
     title = args.title or title
     body = args.body or body
@@ -400,7 +439,7 @@ def command_analyze(args) -> int:
             f.write(markdown + "\n")
     write_outputs(proof, out)
     upsert_comment(markdown, repo, number)
-    return 2 if os.getenv("DDC_FAIL_ON", "never") == "block" and verdict == "BLOCK" else 0
+    return 2 if fail_on == "block" and verdict == "BLOCK" else 0
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="ddc-pr-proof", description="Local-first semantic proof-of-change")

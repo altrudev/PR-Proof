@@ -73,6 +73,7 @@ The deterministic local engine currently checks:
 4. Test-surface changes and missing-test evidence
 5. Failure, retry, recovery, and rollback changes
 6. Documentation / declared-guarantee contradictions
+7. Files of a kind it doesn't understand, listed as **Not analyzed** and never passed in silence
 
 It also reports three public metrics:
 
@@ -147,6 +148,13 @@ LOCAL mode is the default and currently the only implemented mode.
 - deterministic JSON proof emitted on every run
 
 An optional ENHANCED mode may later accept a user-selected model, but it must remain separable from the deterministic proof and clearly identify model-derived claims.
+
+## Limits
+
+- It matches words and file names. It does not run or understand the code, so careful wording can fool it. PASS means nothing it looks for was found, not that the change is safe.
+- Files are sorted by name and folder. Code put in a folder called `tests` or `specs` counts as a test.
+- The proof hash shows whether the JSON was changed after it was made. It is not a signature and doesn't say who made it.
+- It needs the commits of the base branch. Without `fetch-depth: 0` it stops with an error.
 
 ## What PR Proof is not
 
