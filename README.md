@@ -85,7 +85,6 @@ The scores are evidence-backed heuristics, not probabilistic truth claims. Findi
 
 ## GitHub Action
 
-For the current development branch, pin to main. A versioned v1 tag should be published only after the first external validation pass.
 
 Create .github/workflows/ddc-pr-proof.yml:
 
@@ -109,7 +108,7 @@ Create .github/workflows/ddc-pr-proof.yml:
               fetch-depth: 0
               ref: ${{ github.event.pull_request.head.sha }}
 
-          - uses: altrudev/PR-Proof@main
+          - uses: altrudev/PR-Proof@v0.1.0
             with:
               github-token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -195,10 +194,14 @@ If you reference, evaluate, demonstrate, or discuss this work publicly, please a
 
 > **DDC PR Proof — created by Valentyn Rukhaylo / Altru.dev**
 
-See [PROVENANCE.md](PROVENANCE.md), [NOTICE](NOTICE), [AUTHORS.md](AUTHORS.md), [CITATION.cff](CITATION.cff), and [LICENSE](LICENSE) for formal provenance, attribution, and usage terms.
+## License
+
+DDC PR Proof is **free to use, also at work and on your clients' projects**. It is source-available, not open source: you may not resell it, publish a changed copy, or offer it as a service. The reports it makes about your code are yours to share. The full terms are in the [End User License Agreement](EULA.md).
+
+See [PROVENANCE.md](PROVENANCE.md), [NOTICE](NOTICE), [AUTHORS.md](AUTHORS.md), [CITATION.cff](CITATION.cff), and [LICENSE](LICENSE) for provenance and attribution.
 
 ## Status
 
-v0.1 is an early deterministic proof engine. The repository dogfoods PR Proof on its own pull requests.
+v0.1 is an early deterministic proof engine. A v1 tag will come only after the first outside validation.
 
-Copyright © 2026 Valentyn Rukhaylo. Altru.dev. All rights reserved.
+Copyright © 2026 Valentyn Rukhaylo / Altru.dev. All rights reserved.

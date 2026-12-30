@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 authors = [{ name = "Valentyn Rukhaylo" }]
 maintainers = [{ name = "Valentyn Rukhaylo" }]
-license = { file = "LICENSE" }
+license = { text = "Proprietary, free to use. See EULA.md" }
 keywords = ["github", "pull-request", "assurance", "semantic-diff", "ddc"]
 classifiers = ["License :: Other/Proprietary License"]
 
@@ -23,4 +23,5 @@ Author = "https://www.linkedin.com/in/val-rukhaylo-437a1b3b6/"
 ddc-pr-proof = "pr_proof:main"
 
 [tool.setuptools]
+license-files = ["EULA.md", "LICENSE", "NOTICE", "AUTHORS.md"]
 py-modules = ["pr_proof"]
